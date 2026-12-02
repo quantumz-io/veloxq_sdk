@@ -16,6 +16,7 @@
 import io
 import json
 import time
+import warnings
 
 import dimod
 import h5py
@@ -29,6 +30,7 @@ from websockets.http11 import Response
 from veloxq_sdk.api import jobs as jobs_module
 from veloxq_sdk.api.jobs import (
     Job,
+    JobCancelledWarning,
     JobLogsRow,
     JobStatus,
     LogCategory,
@@ -142,7 +144,8 @@ class TestWaitForCompletion:
         paths = ws_factory(ws)
 
         job = make_job()
-        job.wait_for_completion()
+        with pytest.warns(JobCancelledWarning):
+            job.wait_for_completion()
         assert job.status == 'canceled'
         assert job.result_available is True
         assert paths == ['jobs/j1/status-updates']
@@ -182,6 +185,32 @@ class TestWaitForCompletion:
             JobStatus.CREATED.value, JobStatus.RUNNING.value,
         ]
         assert job.updated_at.year == 2026
+
+    def test_canceled_job_warns_with_status_message(self, api_config, ws_factory):
+        from conftest import FakeWS
+
+        ws_factory(FakeWS([
+            json.dumps(update_json(finished=False)).encode(),
+            json.dumps(
+                update_json(finished=True, status='canceled', statusMessage='job timeout'),
+            ).encode(),
+        ]))
+
+        with pytest.warns(JobCancelledWarning) as record:
+            make_job().wait_for_completion()
+        assert [str(w.message) for w in record] == ['Job j1 Cancelled: job timeout']
+        assert record[0].filename == __file__
+
+    def test_completed_job_does_not_warn(self, api_config, ws_factory):
+        from conftest import FakeWS
+
+        ws_factory(FakeWS([
+            json.dumps(update_json(finished=True, status='completed')).encode(),
+        ]))
+
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            make_job().wait_for_completion()
 
     def test_timeout_raises(self, api_config, ws_factory):
         from conftest import FakeWS

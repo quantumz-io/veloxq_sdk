@@ -24,6 +24,7 @@ import json
 import logging
 import time
 import typing as t
+import warnings
 from contextlib import closing
 from datetime import datetime
 from enum import Enum
@@ -49,6 +50,10 @@ _logger = logging.getLogger(__name__)
 
 _RECONNECT_INITIAL_DELAY = 1.0
 _RECONNECT_MAX_DELAY = 30.0
+
+
+class JobCancelledWarning(UserWarning):
+    """Emitted when a job ends canceled while waiting for its completion."""
 
 
 class LogCategory(Enum):
@@ -388,7 +393,10 @@ class Job(BaseModel):
         """Wait for the job to complete.
 
         A dropped status connection is reopened. The server sends the current
-        status on every new connection, so no update is lost.
+        status on every new connection, so no update is lost. A job that ends
+        canceled emits ``JobCancelledWarning`` with its status message. A job
+        that exceeds its solver ``timeout`` parameter ends canceled with
+        ``job timeout``.
 
         Args:
             timeout (float | None): Maximum time in seconds to wait for completion.
@@ -421,6 +429,12 @@ class Job(BaseModel):
 
         self.status = status_update['status']
         self.result_available = status_update.get('resultAvailable')
+        if self.status == JobStatus.CANCELED.value:
+            warnings.warn(
+                f"Job {self.id} Cancelled: {status_update.get('statusMessage')}",
+                JobCancelledWarning,
+                stacklevel=2,
+            )
         if refresh:
             self.statistics = JobStatistics.model_validate(status_update['statistics'])
             self.timeline = JobTimelineValue.adapters.list.validate_python(status_update['timeline'])

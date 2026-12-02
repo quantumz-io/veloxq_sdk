@@ -13,6 +13,7 @@
 
 from veloxq_sdk.api.jobs import (
     Job,
+    JobCancelledWarning,
     JobStatus,
     LogCategory,
     PeriodFilter,
@@ -21,6 +22,7 @@ from veloxq_sdk.api.jobs import (
 
 __all__ = [
     'Job',
+    'JobCancelledWarning',
     'JobStatus',
     'LogCategory',
     'PeriodFilter',
